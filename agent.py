@@ -42,6 +42,21 @@ from config import settings
 from speakers import OTHER_VOICE, SpeakerTracker
 from tools import ALL_TOOLS, CallData, mask_phone, normalize_phone
 from usage import UsageLog
+import os
+
+# ── Cekura test tracing ───────────────────────────────────────────────────────
+# Inert until BOTH variables are set, so a Cekura API key sitting in a shared
+# secret store cannot arm this on its own. Arm it in a test or staging
+# environment: while armed, any tool you have mocked in Cekura returns canned
+# data instead of calling your real systems.
+cekura_tracer = None
+if os.getenv("CEKURA_MODE", "").lower() == "test" and os.getenv("CEKURA_API_KEY"):
+    from cekura.livekit import LiveKitTracer
+
+    cekura_tracer = LiveKitTracer(
+        api_key=os.getenv("CEKURA_API_KEY"),
+        agent_id=int(os.getenv("CEKURA_AGENT_ID") or "28816"),
+    )
 
 logger = logging.getLogger("dasco")
 
@@ -345,6 +360,9 @@ async def entrypoint(ctx: JobContext) -> None:
 
     ctx.add_shutdown_callback(_log_usage)
 
+    # Cekura test tracing. Must run BEFORE start() — after is a silent no-op.
+    if cekura_tracer is not None:
+        await cekura_tracer.track_session(ctx, session, dasco)
     await session.start(
         agent=dasco,
         room=ctx.room,
